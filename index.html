@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Eco-Sorter: Ocean Cleanup</title>
+    <style>
+        :root {
+            --primary: #2a9d8f;
+            --secondary: #e76f51;
+            --dark: #264653;
+            --light: #f4a261;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--dark);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 10px;
+        }
+
+        h1 {
+            margin: 5px 0;
+            color: #e9c46a;
+            font-size: 2rem;
+            text-shadow: 2px 2px var(--dark);
+        }
+
+        #game-container {
+            position: relative;
+            width: 800px;
+            height: 500px;
+            background: linear-gradient(180deg, #4ea8de 0%, #0077b6 100%);
+            border: 4px solid white;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        .bin {
+            position: absolute;
+            bottom: 10px;
+            width: 120px;
+            height: 100px;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 1.1rem;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            border: 2px solid white;
+            transition: transform 0.1s;
+        }
+
+        #bin-plastic { left: 120px; background-color: #3a86c8; }
+        #bin-organic { left: 340px; background-color: #4b7f52; }
+        #bin-glass { left: 560px; background-color: #d94e34; }
+
+        .bin.hovered {
+            transform: scale(1.1);
+            box-shadow: 0 0 15px #fff;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.3rem;
+            font-weight: bold;
+            text-shadow: 1px 1px 3px rgba(0,0,0,0.8);
+            pointer-events: none;
+        }
+
+        #screen-start, #screen-over {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(38, 70, 83, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            text-align: center;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        #screen-over { display: none; }
+
+        button {
+            background-color: var(--secondary);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            transition: 0.2s;
+            margin-top: 20px;
+        }
+
+        button:hover {
+            background-color: #f4a261;
+            transform: translateY(-2px);
+        }
+
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>🌊 Eco-Sorter: Ocean Cleanup 🌊</h1>
+        <p>Drag the falling waste items into the correct recycling or compost bin!</p>
+    </header>
+
+    <div id="game-container">
+        <div id="ui-layer">
+            <div id="score-display">Score: 0</div>
+            <div id="lives-display">❤️ ❤️ ❤️</div>
+        </div>
+
+        <div id="screen-start">
+            <h2>Save Marine Life!</h2>
+            <p>Sort plastic bottles, organic waste, and glass containers before they sink to the bottom of the ocean floor.</p>
+            <button onclick="startGame()">Start Cleanup</button>
+        </div>
+
+        <div id="screen-over">
+            <h2>Cleanup Complete!</h2>
+            <p id="final-score">You saved the ocean and scored: 0 points</p>
+            <button onclick="restartGame()">Play Again</button>
+        </div>
+
+        <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+        <div id="bin-plastic" class="bin" data-type="plastic">PLASTIC</div>
+        <div id="bin-organic" class="bin" data-type="organic">ORGANIC</div>
+        <div id="bin-glass" class="bin" data-type="glass">GLASS</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game State Variables
+        let score = 0;
+        let lives = 3;
+        let isGameActive = false;
+        let items = [];
+        let spawnRate = 1500; // ms between spawns
+        let lastSpawnTime = 0;
+        let baseSpeed = 1.5;
+
+        // Item Pool Database
+        const wastePool = [
+            { name: 'Plastic Bottle', type: 'plastic', color: '#e0f2fe', emoji: '🍾' },
+            { name: 'Plastic Bag', type: 'plastic', color: '#f1f5f9', emoji: '🛍️' },
+            { name: 'Banana Peel', type: 'organic', color: '#fef08a', emoji: '🍌' },
+            { name: 'Apple Core', type: 'organic', color: '#fca5a5', emoji: '🍏' },
+            { name: 'Glass Jar', type: 'glass', color: '#ccfbf1', emoji: '🫙' },
+            { name: 'Glass Bottle', type: 'glass', color: '#bbf7d0', emoji: '🍾' }
+        ];
+
+        // Dragging State Tracking
+        let draggedItem = null;
+        let offsetX = 0;
+        let offsetY = 0;
+
+        // Bins Configuration Map
+        const bins = [
+            { id: 'bin-plastic', type: 'plastic', x: 120, y: 390, w: 120, h: 100 },
+            { id: 'bin-organic', type: 'organic', x: 340, y: 390, w: 120, h: 100 },
+            { id: 'bin-glass', type: 'glass', x: 560, y: 390, w: 120, h: 100 }
+        ];
+
+        class FallingItem {
+            constructor() {
+                const prototype = wastePool[Math.floor(Math.random() * wastePool.length)];
+                Object.assign(this, prototype);
+                
+                this.radius = 25;
+                this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
+                this.y = -this.radius;
+                this.speed = baseSpeed + Math.random() * 1;
+                this.isDragged = false;
+            }
+
+            update() {
+                if (!this.isDragged) {
+                    this.y += this.speed;
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = 'rgba(0,0,0,0.2)';
+                
+                // Draw floating/bubble outline effect
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Draw Emoji item representation
+                ctx.font = "26px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(this.emoji, this.x, this.y);
+                ctx.restore();
+            }
+        }
+
+        // Mouse & Touch Interaction Handlers
+        function getMousePos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        function handleStart(e) {
+            if (!isGameActive) return;
+            const pos = getMousePos(e);
+            
+            for (let item of items) {
+                const dist = Math.hypot(item.x - pos.x, item.y - pos.y);
+                if (dist < item.radius + 10) {
+                    draggedItem = item;
+                    item.isDragged = true;
+                    offsetX = pos.x - item.x;
+                    offsetY = pos.y - item.y;
+                    break;
+                }
+            }
+        }
+
+        function handleMove(e) {
+            if (!draggedItem) return;
+            e.preventDefault();
+            const pos = getMousePos(e);
+            draggedItem.x = pos.x - offsetX;
+            draggedItem.y = pos.y - offsetY;
+
+            // Visual feedback on matching bins
+            bins.forEach(bin => {
+                const el = document.getElementById(bin.id);
+                if (pos.x > bin.x && pos.x < bin.x + bin.w && pos.y > bin.y && pos.y < bin.y + bin.h) {
+                    el.classList.add('hovered');
+                } else {
+                    el.classList.remove('hovered');
+                }
+            });
+        }
+
+        function handleEnd(e) {
+            if (!draggedItem) return;
+            
+            const finalX = draggedItem.x;
+            const finalY = draggedItem.y;
+            let sortedSuccess = false;
+
+            bins.forEach(bin => {
+                document.getElementById(bin.id).classList.remove('hovered');
+                
+                if (finalX > bin.x && finalX < bin.x + bin.w && finalY > bin.y && finalY < bin.y + bin.h) {
+                    if (draggedItem.type === bin.type) {
+                        score += 10;
+                        sortedSuccess = true;
+                        document.getElementById('score-display').innerText = `Score: ${score}`;
+                        // Scale difficulty
+                        baseSpeed += 0.05;
+                    } else {
+                        deductLife();
+                        sortedSuccess = true; // Handled as mistake
+                    }
+                }
+            });
+
+            if (sortedSuccess || finalY > canvas.height) {
+                items = items.filter(i => i !== draggedItem);
+            } else {
+                draggedItem.isDragged = false;
+            }
+
+            draggedItem = null;
+        }
+
+        // Event Listeners Registration
+        canvas.addEventListener('mousedown', handleStart);
+        canvas.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleEnd);
+
+        canvas.addEventListener('touchstart', handleStart, { passive: false });
+        canvas.addEventListener('touchmove', handleMove, { passive: false });
+        window.addEventListener('touchend', handleEnd);
+
+        function deductLife() {
+            lives--;
+            let hearts = "";
+            for(let i=0; i<lives; i++) hearts += "❤️ ";
+            document.getElementById('lives-display').innerText = hearts || "💀";
+            
+            if (lives <= 0) {
+                endGame();
+            }
+        }
+
+        // Game Loop Engine
+        function gameLoop(timestamp) {
+            if (!isGameActive) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw some atmospheric underwater background bubbles
+            ctx.fillStyle = 'rgba(255,255,255,0.05)';
+            for(let i=0; i<5; i++) {
+                ctx.beginPath();
+                ctx.arc((timestamp/10 + i*150)%canvas.width, (canvas.height - (timestamp/20 + i*100)%canvas.height), 10+i*5, 0, Math.PI*2);
+                ctx.fill();
+            }
+
+            // Object Spawning Loop
+            if (timestamp - lastSpawnTime > spawnRate) {
+                items.push(new FallingItem());
+                lastSpawnTime = timestamp;
+                spawnRate = Math.max(600, 1500 - score * 5); // Speeds up generation
+            }
+
+            // Updates & Object Management
+            for (let i = items.length - 1; i >= 0; i--) {
+                const item = items[i];
+                item.update();
+                item.draw();
+
+                // Item hit the ocean floor
+                if (item.y > canvas.height - 110 && !item.isDragged) {
+                    deductLife();
+                    items.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Core App Routing States
+        function startGame() {
+            document.getElementById('screen-start').classList.add('hidden');
+            isGameActive = true;
+            lastSpawnTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function endGame() {
+            isGameActive = false;
+            document.getElementById('final-score').innerText = `You saved the marine ecosystem and scored: ${score} points!`;
+            document.getElementById('screen-over').style.display = 'flex';
+        }
+
+        function restartGame() {
+            score = 0;
+            lives = 3;
+            items = [];
+            baseSpeed = 1.5;
+            spawnRate = 1500;
+            document.getElementById('score-display').innerText = `Score: 0`;
+            document.getElementById('lives-display').innerText = `❤️ ❤️ ❤️`;
+            document.getElementById('screen-over').style.display = 'none';
+            isGameActive = true;
+            lastSpawnTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+    </script>
+</body>
+</html>
